@@ -1,0 +1,38 @@
+/* Keep Tailwind import last (v4) */
+@import "tailwindcss";
+/* === HACCP Suite Theme Tokens (Hybrid palette) === */
+:root{
+  /* Brand blues (Set B) */
+  --brand-900:#13293D; /* darkest */
+  --brand-700:#006494;
+  --brand-600:#247BA0;
+  --brand-500:#1B98E0; /* primary button/link */
+  --brand-50:#E8F1F2;  /* subtle backgrounds/badges */
+
+  /* Warm accents (Set A) */
+  --accent-warn:#F6AE2D;  /* warning */
+  --accent-attn:#F26419;  /* danger/attention */
+
+  /* System neutrals */
+  --surface:#F7F8FC;
+  --card:#FFFFFF;
+  --border:#E5E7EB;
+  --text:#0F172A;
+  --muted:#6B7280;
+
+  /* Charts */
+  --chart-1:#1B98E0; /* hazards */
+  --chart-2:#247BA0; /* ccps */
+  --chart-3:#006494;
+  --chart-4:#F6AE2D;
+  --chart-5:#F26419;
+  --chart-6:#86BBD8;
+}
+
+/* Optional: set global page background/text using the tokens */
+@layer base {
+  body {
+    background: var(--surface);
+    color: var(--text);
+  }
+}
