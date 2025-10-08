@@ -1,0 +1,14 @@
+﻿using HaccpSuite.Core.Entities;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+
+namespace HaccpSuite.Core.Interfaces
+{
+    public interface ICompanyRepository
+    {
+        IQueryable<Company> Query(); 
+    }
+}
