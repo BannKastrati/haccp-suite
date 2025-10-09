@@ -187,7 +187,7 @@ export default function DashboardPage() {
 
           <Link
             to="/hazards/new"
-            className="inline-flex items-center gap-2 rounded-xl text-white px-3 py-2 text-sm shadow bg-[var(--brand-500)] hover:bg-[var(--brand-600)]"
+            className="inline-flex items-center gap-2 rounded-xl text-white px-3 py-2 text-sm shadow bg-[var(--brand-600)] hover:bg-[var(--brand-700)]"
           >
             <Activity className="w-4 h-4" />
             Add Hazard

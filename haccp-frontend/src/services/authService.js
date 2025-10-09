@@ -1,6 +1,7 @@
 // src/services/authService.js
 
-export const BASE = "/api";
+export const API_BASE = import.meta?.env?.VITE_API_BASE ?? '/api';
+export const BASE = (API_BASE || '/api').replace(/\/+$/, '');
 
 /** POST /auth/login -> { token, user } */
 export async function login(email, password) {
@@ -38,6 +39,8 @@ export function installAuthFetch() {
 
   // ✅ njeh edhe URL absolute si API (backend local)
   const BACKEND_ORIGINS = [
+    "http://localhost:5272",
+    "https://localhost:5272",
     "https://localhost:7053",
     "http://localhost:7053",
   ];

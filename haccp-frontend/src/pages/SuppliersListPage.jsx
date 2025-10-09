@@ -218,7 +218,7 @@ export default function SuppliersListPage() {
         />
         <button
           type="submit"
-          className="rounded-xl px-3 py-2 text-sm bg-[var(--brand-500)] text-white hover:bg-[var(--brand-600)]"
+          className="rounded-xl px-3 py-2 text-sm bg-[var(--brand-600)] text-white hover:bg-[var(--brand-700)]"
         >
           Search
         </button>
