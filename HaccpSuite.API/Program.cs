@@ -38,20 +38,23 @@ const string MyAllowSpecificOrigins = "_myAllowSpecificOrigins";
 builder.Services.AddCors(options =>
 {
     options.AddPolicy(MyAllowSpecificOrigins, policy =>
-        policy.WithOrigins(
-            "http://localhost:5173",
-            "http://localhost:5176",
-            "http://localhost:5177",
-            "http://localhost:5178", 
-            "https://localhost:5173",
-            "https://localhost:5176",
-            "https://localhost:5177",
-            "https://localhost:5178"
-        )
-        .AllowAnyHeader()
-        .AllowAnyMethod()
-        .AllowCredentials() // ⬅️ nëse përdor cookie/session
-    );
+     policy.WithOrigins(
+         "http://localhost:5173",
+         "http://localhost:5176",
+         "http://localhost:5177",
+         "http://localhost:5178",
+         "http://localhost:5179",  
+         "https://localhost:5173",
+         "https://localhost:5176",
+         "https://localhost:5177",
+         "https://localhost:5178",
+         "https://localhost:5179"   
+     )
+     .AllowAnyHeader()
+     .AllowAnyMethod()
+     .AllowCredentials()
+ );
+
 });
 
 
@@ -238,7 +241,11 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseStaticFiles();
 app.UseCors(MyAllowSpecificOrigins);
 app.UseAuthentication();
