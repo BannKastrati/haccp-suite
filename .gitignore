@@ -482,3 +482,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+haccp-frontend\node_modules\
+haccp-frontend\.vscode\
+haccp-frontend\dist\
