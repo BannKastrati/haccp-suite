@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
 import { apiFetch } from "../services/authService.js";
 import { useToast } from "../ui/Toaster.jsx";
+import ExportButtons from "../ui/ExportButtons";
 
 /* ---------------- Small UI helpers ---------------- */
 function StatusBadge({ status }) {
@@ -194,14 +195,24 @@ export default function SuppliersListPage() {
             {isAdmin ? "Admin can add; Verifier read-only" : "Read-only list (Admin & Verifier)"}
           </p>
         </div>
-        {isAdmin && (
-          <Link
-            to="/suppliers/new"
-            className="rounded-xl px-3 py-2 text-sm text-white bg-[var(--brand-600)] hover:bg-[var(--brand-700)]"
-          >
-            Add Supplier
-          </Link>
-        )}
+
+        {/* Right actions: Export + (optional) Add Supplier */}
+        <div className="flex items-center gap-2">
+          <ExportButtons
+            basePath="/api/exports/suppliers"
+            filenameBase="Suppliers"
+            query={{ search }}
+            // labels={{ pdf: "Download PDF", xlsx: "Download Excel" }} // i18n (opsionale)
+          />
+          {isAdmin && (
+            <Link
+              to="/suppliers/new"
+              className="rounded-xl px-3 py-2 text-sm text-white bg-[var(--brand-600)] hover:bg-[var(--brand-700)]"
+            >
+              Add Supplier
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Search */}

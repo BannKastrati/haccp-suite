@@ -1,7 +1,7 @@
 ﻿using HaccpSuite.API.Filters;
 using HaccpSuite.Core.DTOs;
 using HaccpSuite.Core.Enums;
-using HaccpSuite.Core.Interfaces;       
+using HaccpSuite.Core.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TaskStatusEnum = HaccpSuite.Core.Enums.TaskStatus;
@@ -19,7 +19,7 @@ namespace HaccpSuite.API.Controllers
 
         // POST: api/tasks/schedule?days=1
         [HttpPost("schedule")]
-        [RequireRole(Role.Admin, Role.Verifier)]
+        [RequireRole(Role.Admin, Role.CompanyAdmin, Role.Verifier)]
         public async Task<IActionResult> Schedule([FromQuery] int days, [FromQuery] int? devUserId = null)
         {
             if (days < 1 || days > 31) return BadRequest("days must be 1–31");
@@ -29,7 +29,7 @@ namespace HaccpSuite.API.Controllers
 
         // GET: api/tasks/today?openOnly=true
         [HttpGet("today")]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<ActionResult<IEnumerable<ScheduledTaskTodayDto>>> Today(
             [FromQuery] bool openOnly = true,
             [FromQuery] int? devUserId = null)
@@ -38,18 +38,18 @@ namespace HaccpSuite.API.Controllers
 
             if (openOnly)
             {
-                // Compare to the string your DTO uses (it comes from .ToString())
                 var pendingName = nameof(TaskStatusEnum.Pending); // "Pending"
-                list = list.Where(x => string.Equals(x.Status, pendingName, StringComparison.OrdinalIgnoreCase)).ToList();
+                list = list
+                    .Where(x => string.Equals(x.Status, pendingName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
             }
 
             return Ok(list);
         }
 
-
         // GET: api/tasks/scheduled?fromUtc=...&toUtc=...
         [HttpGet("scheduled")]
-        [RequireRole(Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Admin, Role.CompanyAdmin, Role.Verifier)]
         public async Task<ActionResult<IReadOnlyList<ScheduledTaskWindowDto>>> Scheduled(
             [FromQuery] DateTime? fromUtc = null,
             [FromQuery] DateTime? toUtc = null,
@@ -62,7 +62,7 @@ namespace HaccpSuite.API.Controllers
 
         // GET: api/tasks/schedule/preview?days=2
         [HttpGet("schedule/preview")]
-        [RequireRole(Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Admin, Role.CompanyAdmin, Role.Verifier)]
         public async Task<ActionResult<IReadOnlyList<SchedulePreviewItemDto>>> SchedulePreview(
             [FromQuery] int days = 1, [FromQuery] int? devUserId = null)
         {
@@ -72,12 +72,11 @@ namespace HaccpSuite.API.Controllers
 
         // POST: api/tasks/{id}/complete
         [HttpPost("{id:int}/complete")]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<IActionResult> Complete(int id, [FromBody] string? note = null, [FromQuery] int? devUserId = null)
         {
             await _tasks.CompleteAsync(id, note);
             return NoContent();
         }
-
     }
 }

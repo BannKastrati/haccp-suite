@@ -3,10 +3,10 @@ import React, { useMemo, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Menu, X, LayoutDashboard, ShieldAlert, PlusCircle, Building2,
-  ClipboardList, FileText, Search, LogOut, // ↩️ hoqa Bell nga importet
+  ClipboardList, FileText, Search, LogOut, Users, // 👈 added Users
 } from "lucide-react";
 import { logout } from "../services/authService.js";
-import NotificationBell from "../ui/NotificationBell.jsx"; // 🔔 NEW
+import NotificationBell from "../ui/NotificationBell.jsx"; // 🔔
 
 export default function DashboardLayout() {
   const [open, setOpen] = useState(true);
@@ -33,6 +33,8 @@ export default function DashboardLayout() {
 
   const canViewCompanies = rolesLower.includes("admin") || rolesLower.includes("verifier");
   const canViewSuppliers = rolesLower.includes("admin") || rolesLower.includes("verifier");
+  const canViewPeople =
+    rolesLower.includes("companyadmin") || rolesLower.includes("admin") || rolesLower.includes("verifier");
 
   // 🔑 nxjerr userId për NotificationBell
   const userId =
@@ -97,6 +99,23 @@ export default function DashboardLayout() {
             <SidebarLink to="/suppliers" open={open} icon={Building2}>
               Suppliers
             </SidebarLink>
+          )}
+
+          {/* People section */}
+          {canViewPeople && (
+            <>
+              <div className="px-2 pt-3 text-xs font-semibold uppercase tracking-wide text-white/60">
+                People
+              </div>
+              <SidebarLink to="/people" open={open} icon={Users}>
+                People
+              </SidebarLink>
+              {(rolesLower.includes("companyadmin") || rolesLower.includes("admin")) && (
+                <SidebarLink to="/people/new" open={open} icon={PlusCircle}>
+                  Add Person
+                </SidebarLink>
+              )}
+            </>
           )}
 
           <SidebarLink to="/ccp" open={open} icon={ClipboardList}>
@@ -169,8 +188,8 @@ export default function DashboardLayout() {
                 />
               </div>
 
-              {/* 🔔 Notifications dropdown (replaces old Bell button) */}
-              <NotificationBell userId={userId} />
+              {/* 🔔 Notifications dropdown */}
+              <NotificationBell/>
 
               {/* tiny user badge */}
               <div className="hidden sm:flex items-center gap-2 rounded-xl bg-[var(--card)] px-3 py-2 ring-1 ring-black/5 shadow-sm">

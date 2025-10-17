@@ -1,10 +1,10 @@
 // src/pages/ChecksRecentPage.jsx
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { getChecklistRunsPaged } from "../services/checksService.js";
 import { ChevronDown } from "lucide-react";
 
-/* ---------------- UI helpers (si te Companies) ---------------- */
+/* ---------------- UI helpers ---------------- */
 
 function StatusBadge({ status }) {
   const isCompleted = String(status).toLowerCase() === "completed";
@@ -21,14 +21,12 @@ function StatusBadge({ status }) {
   );
 }
 
-// Highlight occurrences of `term` inside `text`
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function Highlight({ text, term }) {
   if (!term || !text) return <>{text}</>;
   const re = new RegExp(escapeRegExp(term), "ig");
   const parts = String(text).split(re);
   const matches = String(text).match(re) || [];
-
   const out = [];
   for (let i = 0; i < parts.length; i++) {
     out.push(<span key={`p${i}`}>{parts[i]}</span>);
@@ -43,14 +41,8 @@ function Highlight({ text, term }) {
   return <>{out}</>;
 }
 
-// Soft dropdown (copy nga Companies)
-function SoftSelect({
-  value,
-  onChange,
-  options,
-  className = "",
-  menuClassName = "",
-}) {
+// Soft dropdown
+function SoftSelect({ value, onChange, options, className = "", menuClassName = "" }) {
   const [open, setOpen] = useState(false);
   const [dropUp, setDropUp] = useState(false);
   const rootRef = useRef(null);
@@ -83,9 +75,7 @@ function SoftSelect({
   }, [open]);
 
   const current =
-    options.find((o) => String(o.id) === String(value))?.label ??
-    options[0]?.label ??
-    "";
+    options.find((o) => String(o.id) === String(value))?.label ?? options[0]?.label ?? "";
 
   return (
     <div ref={rootRef} className={`relative ${className}`}>
@@ -97,9 +87,7 @@ function SoftSelect({
                    ring-1 ring-black/5 shadow-sm hover:bg-black/5 transition-colors"
       >
         <span className="truncate">{current}</span>
-        <ChevronDown
-          className={`w-4 h-4 text-gray-500 transition-transform ${open ? "rotate-180" : ""}`}
-        />
+        <ChevronDown className={`w-4 h-4 text-gray-500 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
@@ -112,10 +100,7 @@ function SoftSelect({
             <button
               key={opt.id}
               type="button"
-              onClick={() => {
-                onChange(opt.id);
-                setOpen(false);
-              }}
+              onClick={() => { onChange(opt.id); setOpen(false); }}
               className={`w-full text-left px-3 py-2 text-sm transition-colors ${
                 String(value) === String(opt.id)
                   ? "bg-[var(--brand-50)] text-[var(--brand-700)]"
@@ -134,6 +119,8 @@ function SoftSelect({
 /* ------------------------------------------------------------------------ */
 
 export default function ChecksRecentPage() {
+  const [params, setParams] = useSearchParams();
+
   // data
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
@@ -145,7 +132,63 @@ export default function ChecksRecentPage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
 
-  // page-size options si Companies
+  // company filter (visible only to verifier/admin)
+  const [companyId, setCompanyId] = useState("");
+  const [companies, setCompanies] = useState([{ id: "", label: "All companies" }]);
+
+  // role check
+  const rolesLower = useMemo(() => {
+    try {
+      const me = JSON.parse(localStorage.getItem("me") || "{}");
+      if (Array.isArray(me.roles) && me.roles.length) return me.roles.map((r) => String(r).toLowerCase());
+      if (typeof me.roleLevel === "number") {
+        return [me.roleLevel === 2 ? "admin" : me.roleLevel === 1 ? "verifier" : "operator"];
+      }
+    } catch {}
+    return [];
+  }, []);
+  const canPickCompany = rolesLower.includes("verifier") || rolesLower.includes("admin");
+
+  // read companyId from URL at mount
+  useEffect(() => {
+    const cid = params.get("companyId") || "";
+    if (cid) setCompanyId(cid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // load companies (only for verifier/admin)
+  useEffect(() => {
+    if (!canPickCompany) return;
+
+    const API_BASE = import.meta?.env?.VITE_API_BASE || "https://localhost:7053/api";
+    function token() {
+      try {
+        const me = JSON.parse(localStorage.getItem("me") || "{}");
+        return me?.jwt || me?.token || localStorage.getItem("token") || localStorage.getItem("jwt") || "";
+      } catch { return ""; }
+    }
+
+    (async () => {
+      try {
+        const url = new URL(`${API_BASE}/companies`);
+        url.searchParams.set("page", "1");
+        url.searchParams.set("pageSize", "200");
+        const res = await fetch(url.toString(), { headers: token() ? { Authorization: `Bearer ${token()}` } : {} });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        const items = data.items || data.Items || [];
+        const opts = [{ id: "", label: "All companies" }].concat(
+          items.map((c) => ({ id: String(c.id ?? c.Id), label: c.name ?? c.Name ?? `Company #${c.id}` }))
+        );
+        setCompanies(opts);
+      } catch {
+        // nëse dështon, lë vetëm "All companies"
+        setCompanies([{ id: "", label: "All companies" }]);
+      }
+    })();
+  }, [canPickCompany]);
+
+  // page-size options
   const pageSizeOptions = [10, 20, 50].map((n) => ({ id: String(n), label: `${n}/page` }));
 
   const canPrev = page > 1;
@@ -155,7 +198,11 @@ export default function ChecksRecentPage() {
     try {
       setLoading(true);
       setErr("");
-      const res = await getChecklistRunsPaged({ page, pageSize });
+      const res = await getChecklistRunsPaged({
+        page,
+        pageSize,
+        companyId: companyId ? Number(companyId) : undefined,
+      });
       const items = res.items ?? res.Items ?? [];
       const count = res.total ?? res.Total ?? items.length;
       setRows(items);
@@ -168,10 +215,7 @@ export default function ChecksRecentPage() {
     }
   }
 
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [page, pageSize, companyId]);
 
   // filter klientik për search (templateName)
   const visible = useMemo(() => {
@@ -181,6 +225,16 @@ export default function ChecksRecentPage() {
   }, [rows, search]);
 
   const fmt = (iso) => (iso ? new Date(iso).toLocaleString() : "-");
+
+  // change company -> update query param
+  function onCompanyChange(id) {
+    setCompanyId(id);
+    setPage(1);
+    const next = new URLSearchParams(params);
+    if (id) next.set("companyId", id);
+    else next.delete("companyId");
+    setParams(next, { replace: true });
+  }
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
@@ -196,14 +250,22 @@ export default function ChecksRecentPage() {
         <div className="flex flex-wrap items-center gap-2">
           <input
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-            }}
+            onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by template…"
             className="w-72 rounded-xl bg-white px-3 py-2 text-sm
                        ring-1 ring-black/5 shadow-sm
                        focus:outline-none focus:ring-2 focus:ring-[var(--brand-500)]/30"
           />
+
+          {canPickCompany && (
+            <SoftSelect
+              value={String(companyId)}
+              onChange={onCompanyChange}
+              options={companies}
+              className="w-64"
+              menuClassName="min-w-[16rem]"
+            />
+          )}
         </div>
       </div>
 
@@ -220,9 +282,7 @@ export default function ChecksRecentPage() {
       )}
 
       {/* Empty state */}
-      {!loading && !err && total === 0 && (
-        <p className="text-gray-500 italic">No recent runs.</p>
-      )}
+      {!loading && !err && total === 0 && <p className="text-gray-500 italic">No recent runs.</p>}
 
       {/* TABLE */}
       {!loading && !err && visible.length > 0 && (
@@ -256,7 +316,7 @@ export default function ChecksRecentPage() {
         </section>
       )}
 
-      {/* Pagination (identik me Companies) */}
+      {/* Pagination */}
       {!loading && !err && total > 0 && (
         <div className="flex items-center justify-between mt-6">
           <div className="text-sm text-gray-600">
@@ -265,7 +325,7 @@ export default function ChecksRecentPage() {
 
           <div className="flex items-center gap-2">
             <button
-              disabled={!canPrev}
+              disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               className="px-3 py-1 rounded-lg ring-1 ring-black/10 bg-white shadow-sm
                          hover:bg-black/5 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -273,7 +333,7 @@ export default function ChecksRecentPage() {
               Prev
             </button>
             <button
-              disabled={!canNext}
+              disabled={page * pageSize >= total}
               onClick={() => setPage((p) => p + 1)}
               className="px-3 py-1 rounded-lg ring-1 ring-black/10 bg-white shadow-sm
                          hover:bg-black/5 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -283,10 +343,7 @@ export default function ChecksRecentPage() {
 
             <SoftSelect
               value={String(pageSize)}
-              onChange={(id) => {
-                setPage(1);
-                setPageSize(Number(id));
-              }}
+              onChange={(id) => { setPage(1); setPageSize(Number(id)); }}
               options={pageSizeOptions}
               menuClassName="min-w-[8rem]"
             />

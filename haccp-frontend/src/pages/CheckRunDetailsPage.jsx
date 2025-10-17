@@ -44,6 +44,21 @@ function TinyMeta({ label, children }) {
   );
 }
 
+/* ---------- helpers ---------- */
+
+function parseNote(noteOrJson) {
+  if (!noteOrJson) return "";
+  try {
+    const v = JSON.parse(noteOrJson);
+    if (typeof v === "string") return v;
+    if (v?.text) return v.text;
+    if (v?.note) return v.note;
+    return noteOrJson;
+  } catch {
+    return noteOrJson;
+  }
+}
+
 /* ---------- Value rendering ---------- */
 
 function ValueCell({ it }) {
@@ -176,6 +191,42 @@ export default function CheckRunDetailsPage() {
       )}
       {loading && !err && (
         <div className="rounded-2xl bg-white ring-1 ring-black/5 shadow-sm px-4 py-6">Loading…</div>
+      )}
+
+      {/* ---- Summary: compliance % + list of non-compliances ---- */}
+      {!loading && !err && run && (
+        <>
+          {typeof run?.compliancePercent === "number" && (
+            <div className="flex items-center gap-3">
+              <div className="relative h-2 w-56 rounded-full bg-gray-200">
+                <div
+                  className="absolute inset-y-0 left-0 rounded-full bg-emerald-500"
+                  style={{ width: `${run.compliancePercent}%` }}
+                />
+              </div>
+              <span className="text-sm font-medium">{run.compliancePercent}% compliant</span>
+            </div>
+          )}
+
+          {Array.isArray(run?.nonCompliances) && run.nonCompliances.length > 0 && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3">
+              <div className="text-sm font-medium text-rose-800 mb-2">Non-compliances</div>
+              <ul className="space-y-2 text-sm text-rose-900">
+                {run.nonCompliances.map((n, i) => (
+                  <li key={i} className="flex gap-2">
+                    <span className="min-w-5 text-xs text-rose-700">#{n.order}</span>
+                    <div>
+                      <div className="font-medium">{n.text}</div>
+                      {n.noteOrJson && (
+                        <div className="text-xs opacity-90">{parseNote(n.noteOrJson)}</div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
       )}
 
       {/* Items table */}

@@ -5,9 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace HaccpSuite.API.Controllers
 {
-    [ApiController]
-    [Route("api/admin/users")]
-    [Authorize(Roles = "Admin")]
+    [NonController]  // ✅ nuk publikohet si controller (pa rruge)
+    [ApiExplorerSettings(IgnoreApi = true)] // fshihet edhe nga Swagger
+    [Obsolete("Deprecated. Use /api/users instead.")]
     public class AdminUsersController : ControllerBase
     {
         private readonly IUserAdminService _svc;

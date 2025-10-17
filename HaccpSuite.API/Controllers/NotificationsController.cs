@@ -1,11 +1,13 @@
-﻿using HaccpSuite.Core.Auth;
+﻿using System.Security.Claims;
+using HaccpSuite.Core.Auth;
 using HaccpSuite.Core.DTOs;
-using HaccpSuite.Core.Entities;
 using HaccpSuite.Core.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class NotificationsController : ControllerBase
 {
     private readonly INotificationService _svc;
@@ -17,80 +19,90 @@ public class NotificationsController : ControllerBase
         _user = user;
     }
 
-    // 👉 Resolver që merr parasysh parametrat e veprimit
-    private int GetUserIdOrThrow(
-        int? userIdParam = null,
-        int? devUserIdParam = null)
+    // ✅ Merr UserId nga konteksti/claims; lejon dev header vetëm në zhvillim
+    private int ResolveUserIdOrThrow()
     {
-        if (userIdParam is int u1 && u1 > 0) return u1;
-        if (devUserIdParam is int u2 && u2 > 0) return u2;
+        if (_user.UserId is int id1 && id1 > 0) return id1;
 
-        // Header-i custom (fallback)
-        var raw = HttpContext.Request.Headers["X-Dev-UserId"].FirstOrDefault()
-                  ?? HttpContext.Request.Query["devUserId"].FirstOrDefault();
-        if (int.TryParse(raw, out var devId)) return devId;
-
-        // Claims (nëse je loguar realisht)
         var claim = User?.Claims?.FirstOrDefault(c =>
-            c.Type == "sub" || c.Type.EndsWith("/nameidentifier") || c.Type == "userId");
+                       c.Type == ClaimTypes.NameIdentifier ||
+                       c.Type == "sub" ||
+                       c.Type == "userId");
         if (claim != null && int.TryParse(claim.Value, out var idFromClaim))
             return idFromClaim;
 
-        throw new InvalidOperationException("UserId not resolved. Provide userId or devUserId.");
-    }
+        // Dev fallback (p.sh. nga Swagger / Postman)
+        var raw = HttpContext.Request.Headers["X-Dev-UserId"].FirstOrDefault()
+                  ?? HttpContext.Request.Query["devUserId"].FirstOrDefault();
+        if (int.TryParse(raw, out var devId) && devId > 0) return devId;
 
-    [HttpGet("mine")]
-    public async Task<IActionResult> GetMine(
-        [FromQuery] bool unreadOnly = false,
-        // 👇 këta dy do të shfaqen në Swagger si parametra
-        [FromQuery] int? userId = null,
-        [FromQuery] int? devUserId = null)
-    {
-        var userIdResolved = GetUserIdOrThrow(userId, devUserId);
-        var list = await _svc.GetMineAsync(userIdResolved, unreadOnly);
-        return Ok(list);
+        throw new UnauthorizedAccessException("Cannot resolve current user id.");
     }
 
     [HttpGet("unread-count")]
-    public async Task<IActionResult> GetUnreadCount(
-        [FromQuery] int? userId = null,
-        [FromQuery] int? devUserId = null)
+    public async Task<IActionResult> GetUnreadCount()
     {
-        var userIdResolved = GetUserIdOrThrow(userId, devUserId);
-        var count = await _svc.GetUnreadCountAsync(userIdResolved);
+        var uid = ResolveUserIdOrThrow();
+        var count = await _svc.GetUnreadCountAsync(uid);
         return Ok(new { count });
     }
 
-    [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateNotificationRequest req,
-        [FromQuery] int? userId = null,
-        [FromQuery] int? devUserId = null)
+    [HttpGet("mine")]
+    public async Task<IActionResult> GetMine([FromQuery] bool unreadOnly = false)
     {
-        if (req.UserId <= 0)
-            req.UserId = GetUserIdOrThrow(userId, devUserId);
+        var uid = ResolveUserIdOrThrow();
+        var list = await _svc.GetMineAsync(uid, unreadOnly);
 
-        var n = await _svc.CreateAsync(req);
-        return Ok(n);
+        var dtos = list.Select(n => new
+        {
+            n.Id,
+            n.Title,
+            n.Message,
+            n.IsRead,
+            n.CreatedAtUtc,
+            n.RelatedEntityType,
+            n.RelatedEntityId
+        });
+
+        return Ok(dtos);
     }
 
-    [HttpPost("{id}/read")]
-    public async Task<IActionResult> MarkAsRead(
-        [FromRoute] int id,
-        [FromQuery] int? userId = null,
-        [FromQuery] int? devUserId = null)
+    [HttpPost("{id:int}/read")]
+    public async Task<IActionResult> MarkAsRead(int id)
     {
-        var userIdResolved = GetUserIdOrThrow(userId, devUserId);
-        var ok = await _svc.MarkAsReadAsync(id, userIdResolved);
+        var uid = ResolveUserIdOrThrow();
+        var ok = await _svc.MarkAsReadAsync(id, uid);
         if (!ok) return NotFound();
         return NoContent();
     }
 
     [HttpPost("read-all")]
-    public async Task<IActionResult> MarkAllRead([FromQuery] int? userId = null)
+    public async Task<IActionResult> MarkAllRead()
     {
-        var uid = userId ?? _user.UserId;
-        if (uid is null) return BadRequest("UserId is required.");
-        await _svc.MarkAllReadAsync(uid.Value);
+        var uid = ResolveUserIdOrThrow();
+        await _svc.MarkAllReadAsync(uid);
         return NoContent();
+    }
+
+    // Opsionale: krijim njoftimi manual (vetëm role me të drejta)
+    [HttpPost]
+    [Authorize(Roles = "Admin,CompanyAdmin,Verifier")]
+    public async Task<IActionResult> Create([FromBody] CreateNotificationRequest req)
+    {
+        if (req == null) return BadRequest("Body required.");
+        if (req.UserId <= 0) req.UserId = ResolveUserIdOrThrow();
+
+        var n = await _svc.CreateAsync(req);
+        return Ok(new
+        {
+            n.Id,
+            n.UserId,
+            n.Title,
+            n.Message,
+            n.IsRead,
+            n.CreatedAtUtc,
+            n.RelatedEntityType,
+            n.RelatedEntityId
+        });
     }
 }

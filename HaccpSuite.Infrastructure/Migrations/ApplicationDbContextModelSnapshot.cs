@@ -105,7 +105,7 @@ namespace HaccpSuite.Infrastructure.Migrations
                         {
                             Id = 1,
                             AccessFailedCount = 0,
-                            ConcurrencyStamp = "4ebdf2c3-1131-4ba0-835a-cb4ff4390dc9",
+                            ConcurrencyStamp = "e1b10e44-1724-448a-9bd8-1646ccaac261",
                             DisplayName = "Admin",
                             Email = "admin@demo.local",
                             EmailConfirmed = false,
@@ -119,7 +119,7 @@ namespace HaccpSuite.Infrastructure.Migrations
                         {
                             Id = 2,
                             AccessFailedCount = 0,
-                            ConcurrencyStamp = "490b0e50-50a5-4aee-907d-15057243593b",
+                            ConcurrencyStamp = "86945ea3-d864-46e5-bf4c-163c4bdbdc04",
                             DisplayName = "Verifier",
                             Email = "verifier@demo.local",
                             EmailConfirmed = false,
@@ -133,7 +133,7 @@ namespace HaccpSuite.Infrastructure.Migrations
                         {
                             Id = 3,
                             AccessFailedCount = 0,
-                            ConcurrencyStamp = "ab086a8f-2dc3-4ac7-91d3-bb0afc048c50",
+                            ConcurrencyStamp = "7e191107-6a99-4d6c-b390-cc9382784661",
                             DisplayName = "Operator",
                             Email = "operator@demo.local",
                             EmailConfirmed = false,
@@ -544,6 +544,54 @@ namespace HaccpSuite.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("HaccpSuite.Core.Entities.CompanyUser", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTime?>("PasswordUpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "Email")
+                        .IsUnique();
+
+                    b.ToTable("CompanyUsers");
+                });
+
             modelBuilder.Entity("HaccpSuite.Core.Entities.Hazard", b =>
                 {
                     b.Property<int>("Id")
@@ -636,6 +684,9 @@ namespace HaccpSuite.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("DateReceived")
                         .HasColumnType("datetime2");
 
@@ -657,6 +708,8 @@ namespace HaccpSuite.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
 
                     b.ToTable("InventoryItems");
                 });
@@ -974,6 +1027,28 @@ namespace HaccpSuite.Infrastructure.Migrations
                     b.ToTable("TaskTemplates");
                 });
 
+            modelBuilder.Entity("HaccpSuite.Core.Entities.VerifierAssignment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CompanyId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("VerifierUserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VerifierUserId", "CompanyId")
+                        .IsUnique();
+
+                    b.ToTable("VerifierAssignments", (string)null);
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<int>", b =>
                 {
                     b.Property<int>("Id")
@@ -1110,7 +1185,7 @@ namespace HaccpSuite.Infrastructure.Migrations
             modelBuilder.Entity("HaccpSuite.Core.Entities.AppUser", b =>
                 {
                     b.HasOne("HaccpSuite.Core.Entities.Company", "Company")
-                        .WithMany()
+                        .WithMany("Users")
                         .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.Restrict);
 
@@ -1200,6 +1275,17 @@ namespace HaccpSuite.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("HaccpSuite.Core.Entities.Hazard", b =>
+                {
+                    b.HasOne("HaccpSuite.Core.Entities.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("HaccpSuite.Core.Entities.InventoryItem", b =>
                 {
                     b.HasOne("HaccpSuite.Core.Entities.Company", "Company")
                         .WithMany()
@@ -1330,6 +1416,11 @@ namespace HaccpSuite.Infrastructure.Migrations
             modelBuilder.Entity("HaccpSuite.Core.Entities.ChecklistTemplate", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("HaccpSuite.Core.Entities.Company", b =>
+                {
+                    b.Navigation("Users");
                 });
 
             modelBuilder.Entity("HaccpSuite.Core.Entities.CompanyType", b =>

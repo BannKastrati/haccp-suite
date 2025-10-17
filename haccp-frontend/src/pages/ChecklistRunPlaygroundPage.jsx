@@ -15,12 +15,45 @@ function pickToken() {
   return localStorage.getItem("token") || localStorage.getItem("jwt") || "";
 }
 
-// 0=YesNo, 1=Number, 2=Text (as in backend)
+// 0=YesNo, 1=Number, 2=Text (target mapping në UI)
 const QTYPE = { YesNo: 0, Number: 1, Text: 2 };
+
+/** Normalizon vlerat e llojit që vijnë nga API (numra ose stringje). */
+function normalizeType(t) {
+  if (t == null) return "text";
+  // nëse vjen numër (ose string numerik)
+  const n = Number(t);
+  if (!Number.isNaN(n)) {
+    if (n === 0) return "yesno";
+    if (n === 1) return "number";
+    if (n === 2) return "text";
+  }
+  // nëse vjen string
+  const s = String(t).toLowerCase();
+  if (s.includes("yes") || s.includes("yn") || s.includes("boolean")) return "yesno";
+  if (s.includes("num") || s.includes("temp") || s === "number") return "number";
+  if (s.includes("text") || s.includes("free") || s.includes("note")) return "text";
+  // fallback
+  return "text";
+}
+
+/** Lexon shënimin nga SelectedOptionsJson ose e kthen siç është. */
+function parseNote(noteOrJson) {
+  if (!noteOrJson) return "";
+  try {
+    const v = JSON.parse(noteOrJson);
+    if (typeof v === "string") return v;
+    if (v?.text) return v.text;
+    if (v?.note) return v.note;
+    return noteOrJson;
+  } catch {
+    return noteOrJson;
+  }
+}
 
 export default function ChecklistRunPlaygroundPage() {
   const [templates, setTemplates] = useState([]);
-  const [templateId, setTemplateId] = useState(""); // keep as string for SoftSelect
+  const [templateId, setTemplateId] = useState(""); // SoftSelect value
 
   const [run, setRun] = useState(null);
   const [template, setTemplate] = useState(null);
@@ -58,15 +91,15 @@ export default function ChecklistRunPlaygroundPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  // Quick meta map: { templateItemId: { type,isRequired,minValue,maxValue,text } }
+  // Quick meta map: { templateItemId: { kind,isRequired,min,max,text } }
   const metaByTplItemId = useMemo(() => {
     const map = {};
     for (const it of template?.items || []) {
       map[it.id] = {
-        type: it.type,
-        isRequired: it.isRequired,
-        min: it.minValue,
-        max: it.maxValue,
+        kind: normalizeType(it.type),
+        isRequired: !!it.isRequired,
+        min: typeof it.minValue === "number" ? it.minValue : undefined,
+        max: typeof it.maxValue === "number" ? it.maxValue : undefined,
         text: it.text,
       };
     }
@@ -114,7 +147,7 @@ export default function ChecklistRunPlaygroundPage() {
     setLoading(true);
     setMsg("");
     try {
-      const body = { templateId: Number(templateId), companyId: 1 };
+      const body = { templateId: Number(templateId) }; // companyId vendoset nga API
       const res = await fetch(`${API_BASE}/ChecklistRuns/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeader },
@@ -135,7 +168,7 @@ export default function ChecklistRunPlaygroundPage() {
   const recomputeCompliance = (qid, value) => {
     const meta = metaByTplItemId[qid];
     if (!meta) return true;
-    if (meta.type === QTYPE.Number && value !== "") {
+    if (meta.kind === "number" && value !== "") {
       const n = Number(value);
       if (!isNaN(n)) {
         if (typeof meta.min === "number" && n < meta.min) return false;
@@ -261,7 +294,11 @@ export default function ChecklistRunPlaygroundPage() {
             <label className="block text-sm font-medium mb-1">Template</label>
             <SoftSelect
               value={templateId}
-              onChange={(id) => setTemplateId(id)}
+              onChange={(val) =>
+                setTemplateId(
+                  typeof val === "string" ? val : String(val?.id ?? val ?? "")
+                )
+              }
               options={templateOptions}
               menuClassName="min-w-[18rem]"
               className="w-full"
@@ -312,6 +349,38 @@ export default function ChecklistRunPlaygroundPage() {
           </div>
 
           <div className="p-4 md:p-5">
+            {/* Summary (pas Start/Submit) */}
+            {typeof run?.compliancePercent === "number" && (
+              <div className="mb-4 flex items-center gap-3">
+                <div className="relative h-2 w-56 rounded-full bg-gray-200">
+                  <div
+                    className="absolute inset-y-0 left-0 rounded-full bg-emerald-500"
+                    style={{ width: `${run.compliancePercent}%` }}
+                  />
+                </div>
+                <span className="text-sm font-medium">{run.compliancePercent}% compliant</span>
+              </div>
+            )}
+
+            {Array.isArray(run?.nonCompliances) && run.nonCompliances.length > 0 && (
+              <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-3">
+                <div className="text-sm font-medium text-rose-800 mb-2">Non-compliances</div>
+                <ul className="space-y-2 text-sm text-rose-900">
+                  {run.nonCompliances.map((n, i) => (
+                    <li key={i} className="flex gap-2">
+                      <span className="min-w-5 text-xs text-rose-700">#{n.order}</span>
+                      <div>
+                        <div className="font-medium">{n.text}</div>
+                        {n.noteOrJson && (
+                          <div className="text-xs opacity-90">{parseNote(n.noteOrJson)}</div>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {(run.items ?? []).length === 0 ? (
               <p className="text-sm text-[var(--muted)]">No items.</p>
             ) : (
@@ -330,17 +399,18 @@ export default function ChecklistRunPlaygroundPage() {
                       const qid = it.checklistTemplateItemId;
                       const a = answers[qid] || {};
                       const meta = metaByTplItemId[qid];
+                      const kind = meta?.kind || "text"; // fallback gjithmonë text
 
                       return (
                         <tr key={it.id} className="align-top">
                           <td className="px-3 py-2">
                             <div className="font-medium">{it.text}</div>
-                            {meta?.type === QTYPE.Number &&
-                              (typeof meta.min === "number" || typeof meta.max === "number") && (
+                            {kind === "number" &&
+                              (typeof meta?.min === "number" || typeof meta?.max === "number") && (
                                 <div className="text-xs text-[var(--muted)] mt-0.5">
-                                  {typeof meta.min === "number" ? `min ${meta.min}` : ""}
-                                  {typeof meta.min === "number" && typeof meta.max === "number" ? " · " : ""}
-                                  {typeof meta.max === "number" ? `max ${meta.max}` : ""}
+                                  {typeof meta?.min === "number" ? `min ${meta.min}` : ""}
+                                  {typeof meta?.min === "number" && typeof meta?.max === "number" ? " · " : ""}
+                                  {typeof meta?.max === "number" ? `max ${meta.max}` : ""}
                                 </div>
                               )}
                             {meta?.isRequired && (
@@ -348,9 +418,9 @@ export default function ChecklistRunPlaygroundPage() {
                             )}
                           </td>
 
-                          {/* Value input by type */}
+                          {/* Value input by normalized type (fallback: textarea) */}
                           <td className="px-3 py-2 w-[360px]">
-                            {meta?.type === QTYPE.YesNo && (
+                            {kind === "yesno" ? (
                               <label className="inline-flex items-center gap-2">
                                 <input
                                   type="checkbox"
@@ -363,9 +433,7 @@ export default function ChecklistRunPlaygroundPage() {
                                 />
                                 <span className="text-xs text-[var(--muted)]">Yes / No</span>
                               </label>
-                            )}
-
-                            {meta?.type === QTYPE.Number && (
+                            ) : kind === "number" ? (
                               <input
                                 type="number"
                                 inputMode="decimal"
@@ -375,9 +443,7 @@ export default function ChecklistRunPlaygroundPage() {
                                 className="w-full rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-black/10"
                                 disabled={isCompleted}
                               />
-                            )}
-
-                            {(meta?.type === QTYPE.Text || meta == null) && (
+                            ) : (
                               <textarea
                                 rows={2}
                                 placeholder="Write a note or free text"

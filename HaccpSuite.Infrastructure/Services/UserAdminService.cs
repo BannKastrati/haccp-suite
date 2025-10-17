@@ -22,8 +22,9 @@ namespace HaccpSuite.Infrastructure.Services
             if (!Enum.TryParse<Role>(dto.Role, true, out var roleEnum))
                 throw new InvalidOperationException("Role must be one of: Admin, Verifier, Operator.");
 
-            if (roleEnum == Role.Operator && dto.CompanyId is null)
-                throw new InvalidOperationException("CompanyId is required when creating an Operator.");
+            if ((roleEnum == Role.Operator || roleEnum == Role.Verifier || roleEnum == Role.CompanyAdmin) && dto.CompanyId is null)
+                throw new InvalidOperationException("CompanyId is required for Operator/Verifier/CompanyAdmin.");
+
 
             if (await _repo.FindByEmailAsync(dto.Email) is not null)
                 throw new InvalidOperationException("A user with that email already exists.");

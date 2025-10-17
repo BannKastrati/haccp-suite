@@ -47,6 +47,9 @@ namespace HaccpSuite.Infrastructure.Data
         public DbSet<ChecklistRunItem> ChecklistRunItems => Set<ChecklistRunItem>();
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+        public DbSet<CompanyUser> CompanyUsers { get; set; } = default!;
+        public DbSet<VerifierAssignment> VerifierAssignments { get; set; } = default!;
+
 
 
 
@@ -72,6 +75,12 @@ namespace HaccpSuite.Infrastructure.Data
 
 
             // Global filters (tenant isolation)
+            modelBuilder.Entity<InventoryItem>().HasQueryFilter(i =>
+                CurrentRole == Role.Admin || CurrentRole == Role.Verifier || i.CompanyId == CurrentCompanyId);
+
+            modelBuilder.Entity<AuditEvent>().HasQueryFilter(a =>
+                CurrentRole == Role.Admin || CurrentRole == Role.Verifier || a.CompanyId == CurrentCompanyId);
+
             modelBuilder.Entity<Company>().HasQueryFilter(c =>
                 CurrentRole == Role.Admin || CurrentRole == Role.Verifier || c.Id == CurrentCompanyId);
 
@@ -141,6 +150,15 @@ namespace HaccpSuite.Infrastructure.Data
                 new Company { Id = 1, Name = "FreshMilk Ltd", Description = "Leading dairy producer", CompanyTypeId = 1 },
                 new Company { Id = 2, Name = "MeatPro", Description = "Quality meat processing", CompanyTypeId = 2 }
             );
+
+            modelBuilder.Entity<CompanyUser>(e =>
+            {
+                e.Property(x => x.FullName).HasMaxLength(200).IsRequired();
+                e.Property(x => x.Email).HasMaxLength(256).IsRequired();
+                e.Property(x => x.PasswordHash).HasMaxLength(256);
+
+                e.HasIndex(x => new { x.CompanyId, x.Email }).IsUnique();
+            });
 
             // Hazard seed
             modelBuilder.Entity<Hazard>().HasData(
@@ -297,6 +315,14 @@ namespace HaccpSuite.Infrastructure.Data
                  .HasForeignKey(i => i.ChecklistTemplateItemId)
                  .OnDelete(DeleteBehavior.Restrict);
             });
+            modelBuilder.Entity<InventoryItem>(b =>
+            {
+                b.HasIndex(x => x.CompanyId);
+                b.HasOne(x => x.Company)
+                 .WithMany()
+                 .HasForeignKey(x => x.CompanyId)
+                 .OnDelete(DeleteBehavior.Restrict);
+            });
 
             modelBuilder.Entity<Notification>()
              .HasIndex(n => new { n.UserId, n.IsRead });
@@ -318,7 +344,11 @@ namespace HaccpSuite.Infrastructure.Data
                 b.HasIndex(x => new { x.EntityType, x.EntityId });
             });
 
-
+            modelBuilder.Entity<VerifierAssignment>(e =>
+            {
+                e.ToTable("VerifierAssignments");
+                e.HasIndex(x => new { x.VerifierUserId, x.CompanyId }).IsUnique();
+            });
         }
     }
 }
