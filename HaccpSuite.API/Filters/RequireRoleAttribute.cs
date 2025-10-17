@@ -1,62 +1,56 @@
-﻿// HaccpSuite.API/Filters/RequireRoleAttribute.cs
-using System;
+﻿using System;
 using System.Linq;
-using System.Security.Claims;
-using System.Threading.Tasks;
+using HaccpSuite.Core.Auth;
 using HaccpSuite.Core.Enums;
-using Microsoft.AspNetCore.Http;          // StatusCodes
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HaccpSuite.API.Filters
 {
-    /// <summary>
-    /// Përdorim: [RequireRole(Role.Admin)] ose [RequireRole(Role.Admin, Role.Verifier)]
-    /// Nuk përdor Authorization middleware; bën verifikimin në nivel action-i.
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
-    public sealed class RequireRoleAttribute : Attribute, IAsyncActionFilter
+    /// Përdorim:
+    ///   [RequireRole()]                              -> mjafton të jesh "i loguar" (edhe me ?devUserId)
+    ///   [RequireRole(Role.CompanyAdmin, Role.Admin)] -> kërkon njërin nga këta role (Admin lejohet gjithmonë)
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
+    public sealed class RequireRoleAttribute : Attribute, IAuthorizationFilter
     {
         private readonly Role[] _allowed;
+        public RequireRoleAttribute(params Role[] allowed) => _allowed = allowed ?? Array.Empty<Role>();
 
-        public RequireRoleAttribute(params Role[] allowed)
-            => _allowed = allowed ?? Array.Empty<Role>();
-
-        public async Task OnActionExecutionAsync(ActionExecutingContext ctx, ActionExecutionDelegate next)
+        public void OnAuthorization(AuthorizationFilterContext ctx)
         {
-            var user = ctx.HttpContext.User;
+            var u = ctx.HttpContext.RequestServices.GetRequiredService<IUserContext>();
 
-            // 401: pa autentikim
-            if (user?.Identity?.IsAuthenticated != true)
+            // 401 nëse nuk ka user fare (as JWT, as ?devUserId / header)
+            if (u.UserId is null)
             {
                 ctx.Result = new ObjectResult(new
                 {
                     error = "Unauthorized",
-                    hint = "In Development you may use ?devUserId=1 (see DevImpersonate)."
+                    hint = "In Development you may use ?devUserId=<id>."
                 })
                 { StatusCode = StatusCodes.Status401Unauthorized };
                 return;
             }
 
-            // Lexo rolin nga claims (mbështet si ClaimTypes.Role ashtu edhe 'role')
-            var claim = user.FindFirst(ClaimTypes.Role)?.Value
-                        ?? user.FindFirst("role")?.Value;
+            // Pa parametra -> mjafton autentikimi
+            if (_allowed.Length == 0) return;
 
-            if (!Enum.TryParse<Role>(claim, ignoreCase: true, out var userRole) ||
-                !_allowed.Contains(userRole))
+            // Admin lejohet gjithmonë
+            if (u.Role == Role.Admin) return;
+
+            // Përndryshe, duhet të jetë në listën e lejuar
+            if (!_allowed.Contains(u.Role))
             {
-                // 403: user i autentikuar, por pa të drejta
                 ctx.Result = new ObjectResult(new
                 {
                     error = "Forbidden",
-                    yourRole = claim ?? "(none)",
+                    yourRole = u.Role.ToString(),
                     allowed = _allowed.Select(r => r.ToString())
                 })
                 { StatusCode = StatusCodes.Status403Forbidden };
-                return;
             }
-
-            await next();
         }
     }
 }

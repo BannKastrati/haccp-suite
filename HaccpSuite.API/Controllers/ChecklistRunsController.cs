@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.EntityFrameworkCore;                 // NEW
-using HaccpSuite.Infrastructure.Data;                // NEW
+using Microsoft.EntityFrameworkCore;
+using HaccpSuite.Infrastructure.Data;
 
 using HaccpSuite.API.Filters;
 using HaccpSuite.Core.Auth;
@@ -26,24 +26,26 @@ namespace HaccpSuite.API.Controllers
         private readonly IChecklistRunRepository _runs;
         private readonly IChecklistTemplateRepository _templates;
         private readonly IUserContext _user;
-        private readonly ApplicationDbContext _db; // NEW
+        private readonly ApplicationDbContext _db;
+        private readonly IAccessScope _scope;
 
         public ChecklistRunsController(
             IChecklistRunRepository runs,
             IChecklistTemplateRepository templates,
             IUserContext user,
-            ApplicationDbContext db) // NEW
+            ApplicationDbContext db,
+            IAccessScope scope)
         {
             _runs = runs;
             _templates = templates;
             _user = user;
-            _db = db; // NEW
+            _db = db;
+            _scope = scope;
         }
 
         // POST: api/checklistruns/start
-        // Minimal: requires TemplateId; CompanyId merret nga template nëse mungon në DTO.
         [HttpPost("start")]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<IActionResult> Start([FromBody] ChecklistRunStartDto dto, CancellationToken ct)
         {
             if (!ModelState.IsValid) return BadRequest(ModelState);
@@ -53,10 +55,16 @@ namespace HaccpSuite.API.Controllers
             var tpl = await _templates.GetAsync(dto.TemplateId, ct);
             if (tpl == null) return NotFound("Template not found.");
 
+            // CompanyId mund të jetë nullable -> kontrollo dhe refuzo nëse s'ka vlerë
+            if (!tpl.CompanyId.HasValue) return Forbid();
+
+            var cid = tpl.CompanyId.Value;
+            if (!await _scope.CanAccessCompanyAsync(cid, ct))
+                return Forbid();
+
             var run = new ChecklistRun
             {
-                // fallback te company e template-it nëse DTO nuk e ka
-                CompanyId = (dto.GetType().GetProperty("CompanyId")?.GetValue(dto) as int?) ?? tpl.CompanyId,
+                CompanyId = cid,
                 ChecklistTemplateId = tpl.Id,
                 Name = tpl.Name,
                 Description = tpl.Description,
@@ -66,16 +74,14 @@ namespace HaccpSuite.API.Controllers
                 SubmittedByUserId = null
             };
 
-            // Kopjo vetëm fushat e sigurta tek RunItem
             foreach (var ti in (tpl.Items ?? new List<ChecklistTemplateItem>()).OrderBy(i => i.Order))
             {
-                var ri = new ChecklistRunItem
+                run.Items.Add(new ChecklistRunItem
                 {
                     ChecklistTemplateItemId = ti.Id,
                     Order = ti.Order,
                     Text = ti.Text ?? string.Empty
-                };
-                run.Items.Add(ri);
+                });
             }
 
             await _runs.AddAsync(run, ct);
@@ -84,33 +90,62 @@ namespace HaccpSuite.API.Controllers
 
         // GET: api/checklistruns/{id}
         [HttpGet("{id:int}")]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<IActionResult> Get(int id, CancellationToken ct)
         {
             var run = await _runs.GetAsync(id, ct);
             if (run == null) return NotFound();
-            return Ok(ToMinimalDetailDto(run));
+
+            if (!run.CompanyId.HasValue) return Forbid();
+            if (!await _scope.CanAccessCompanyAsync(run.CompanyId.Value, ct))
+                return Forbid();
+
+            return Ok(ToDetailDto(run));
         }
 
-        // NEW: GET: api/ChecklistRuns?page=1&pageSize=10  (pagination)
+        // GET: api/ChecklistRuns?page=1&pageSize=10&companyId=...
         [HttpGet]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<IActionResult> List(
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 10,
+            [FromQuery] int? companyId = null,
             CancellationToken ct = default)
         {
             page = Math.Max(1, page);
             pageSize = Math.Clamp(pageSize, 1, 100);
 
-            var q = _db.ChecklistRuns
-                       .AsNoTracking()
-                       .OrderByDescending(r => r.StartedAtUtc);
+            // Allowed companies per user/role
+            var allowed = _scope.AllowedCompanyIds()?.ToList() ?? new List<int>();
+            if (allowed.Count == 0)
+                return Ok(new { items = new List<ChecklistRunSummaryDto>(), total = 0, page, pageSize });
+
+            IQueryable<ChecklistRun> q = _db.ChecklistRuns.AsNoTracking()
+                .Where(r => r.CompanyId.HasValue && allowed.Contains(r.CompanyId.Value));
+
+            // Optional filter within allowed set
+            if (companyId.HasValue)
+            {
+                if (!allowed.Contains(companyId.Value)) return Forbid();
+                q = q.Where(r => r.CompanyId == companyId.Value);
+            }
+
+            q = q.OrderByDescending(r => r.StartedAtUtc);
 
             var total = await q.CountAsync(ct);
             var entities = await q.Skip((page - 1) * pageSize)
                                   .Take(pageSize)
                                   .ToListAsync(ct);
+
+            var companyIds = entities.Where(r => r.CompanyId.HasValue)
+                                     .Select(r => r.CompanyId!.Value)
+                                     .Distinct()
+                                     .ToList();
+
+            var companyMap = await _db.Companies.AsNoTracking()
+                .Where(c => companyIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.Name })
+                .ToDictionaryAsync(x => x.Id, x => x.Name ?? $"Company #{x.Id}", ct);
 
             var items = entities.Select(r => new ChecklistRunSummaryDto
             {
@@ -119,37 +154,43 @@ namespace HaccpSuite.API.Controllers
                 StartedOn = r.StartedAtUtc,
                 CompletedOn = r.SubmittedAtUtc,
                 Status = r.Status.ToString(),
-                Score = null
+                Score = null,
+                CompanyName = (r.CompanyId.HasValue && companyMap.TryGetValue(r.CompanyId.Value, out var nm)) ? nm : null
             }).ToList();
 
-            // format që pret fronti: { items, total, page, pageSize }
             return Ok(new { items, total, page, pageSize });
         }
 
-        // GET: api/checklistruns/recent?limit=20  (legacy + përdoret si fallback në front)
+
+        // GET: api/checklistruns/recent?limit=20
         [HttpGet("recent")]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<IActionResult> Recent([FromQuery] int limit = 20, CancellationToken ct = default)
         {
-            var items = await _runs.RecentAsync(limit, ct);
+            var allowed = _scope.AllowedCompanyIds()?.ToList() ?? new List<int>();
 
-            var dtos = items.Select(r => new ChecklistRunSummaryDto
+            var entities = await _db.ChecklistRuns.AsNoTracking()
+                .Where(r => r.CompanyId.HasValue && allowed.Contains(r.CompanyId.Value))
+                .OrderByDescending(r => r.StartedAtUtc)
+                .Take(Math.Clamp(limit, 1, 100))
+                .ToListAsync(ct);
+
+            var dtos = entities.Select(r => new ChecklistRunSummaryDto
             {
                 Id = r.Id,
                 TemplateName = r.Name ?? r.Description ?? $"Run #{r.Id}",
                 StartedOn = r.StartedAtUtc,
                 CompletedOn = r.SubmittedAtUtc,
                 Status = r.Status.ToString(),
-                Score = null
+                Score = null,
             }).ToList();
 
             return Ok(dtos);
         }
 
         // POST: api/ChecklistRuns/{id}/submit
-        // Merr direkt nje LISTE me items (DTO yt: QuestionId, Value, Note, PhotoUrl, IsCompliant)
         [HttpPost("{id:int}/submit")]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<IActionResult> Submit(
             int id,
             [FromBody] List<ChecklistSubmitItemDto> items,
@@ -160,7 +201,10 @@ namespace HaccpSuite.API.Controllers
             var run = await _runs.GetAsync(id, ct);
             if (run == null) return NotFound();
 
-            // Lidhja bëhet me TemplateItemId, jo me RunItem.Id
+            if (!run.CompanyId.HasValue) return Forbid();
+            if (!await _scope.CanAccessCompanyAsync(run.CompanyId.Value, ct))
+                return Forbid();
+
             var byTemplateId = run.Items.ToDictionary(i => i.ChecklistTemplateItemId);
 
             foreach (var a in items ?? new List<ChecklistSubmitItemDto>())
@@ -168,44 +212,33 @@ namespace HaccpSuite.API.Controllers
                 if (!byTemplateId.TryGetValue(a.QuestionId, out var it))
                     continue;
 
-                // ruaj compliance në kolonën e entitetit
                 if (a.IsCompliant.HasValue)
                     it.IsCompliant = a.IsCompliant.Value;
 
                 var s = a.Value?.Trim();
                 if (!string.IsNullOrEmpty(s))
                 {
-                    // boolean "po/jo/yes/no/1/0"
                     var lower = s.ToLowerInvariant();
                     if (lower is "po" or "yes" or "true" or "1")
                     {
                         it.YesNo = true;
-                        it.Number = null;
-                        it.DateTime = null;
-                        it.Temperature = null;
-                        it.SelectedOptionsJson = null;
+                        it.Number = null; it.DateTime = null; it.Temperature = null; it.SelectedOptionsJson = null;
                         continue;
                     }
                     if (lower is "jo" or "no" or "false" or "0")
                     {
                         it.YesNo = false;
-                        it.Number = null;
-                        it.DateTime = null;
-                        it.Temperature = null;
-                        it.SelectedOptionsJson = null;
+                        it.Number = null; it.DateTime = null; it.Temperature = null; it.SelectedOptionsJson = null;
                         continue;
                     }
 
-                    // numra me presje ose pikë
                     var sNorm = s.Replace(',', '.');
                     if (double.TryParse(sNorm, NumberStyles.Any, CultureInfo.InvariantCulture, out var n))
                     {
                         it.Number = n;
-                        // it.Temperature = n; // nëse do
                         continue;
                     }
 
-                    // datetime
                     if (DateTime.TryParse(
                             s,
                             CultureInfo.InvariantCulture,
@@ -216,18 +249,15 @@ namespace HaccpSuite.API.Controllers
                         continue;
                     }
 
-                    // JSON (array/obj)
                     if ((s.StartsWith("{") && s.EndsWith("}")) || (s.StartsWith("[") && s.EndsWith("]")))
                     {
                         it.SelectedOptionsJson = s;
                         continue;
                     }
 
-                    // tekst i lirë → ruaje si json
                     it.SelectedOptionsJson = JsonSerializer.Serialize(new { text = s });
                 }
 
-                // nëse s’ka Value por ka Note/Photo → ruaji si json
                 if (string.IsNullOrWhiteSpace(s) &&
                     (!string.IsNullOrWhiteSpace(a.Note) || !string.IsNullOrWhiteSpace(a.PhotoUrl)))
                 {
@@ -235,7 +265,6 @@ namespace HaccpSuite.API.Controllers
                 }
             }
 
-            // finalize
             run.Status = ChecklistRunStatus.Completed;
             run.SubmittedAtUtc = DateTime.UtcNow;
 
@@ -244,10 +273,60 @@ namespace HaccpSuite.API.Controllers
                 run.SubmittedByUserId = uid;
 
             await _runs.UpdateAsync(run, ct);
-            return Ok(ToMinimalDetailDto(run));
+            return Ok(ToDetailDto(run));
         }
 
-        // ----------------- helpers -----------------
+        private static int CalcCompliancePercent(ChecklistRun r)
+        {
+            var total = r.Items?.Count ?? 0;
+            if (total == 0) return 100;
+            var failed = r.Items!.Count(i => i.IsCompliant == false);
+            var percent = (int)Math.Round(((double)(total - failed) / total) * 100);
+            return Math.Clamp(percent, 0, 100);
+        }
+
+        private static object ToDetailDto(ChecklistRun r)
+            => new
+            {
+                r.Id,
+                r.CompanyId,
+                TemplateId = r.ChecklistTemplateId,
+                r.Name,
+                r.Description,
+                Status = r.Status.ToString(),
+                r.StartedAtUtc,
+                r.SubmittedAtUtc,
+
+                CompliancePercent = CalcCompliancePercent(r),
+                NonCompliances = (r.Items ?? new List<ChecklistRunItem>())
+                    .Where(i => i.IsCompliant == false)
+                    .OrderBy(i => i.Order)
+                    .Select(i => new
+                    {
+                        i.Order,
+                        text = i.Text,
+                        noteOrJson = i.SelectedOptionsJson
+                    })
+                    .ToList(),
+
+                Items = (r.Items ?? new List<ChecklistRunItem>())
+                    .OrderBy(i => i.Order)
+                    .Select(i => new
+                    {
+                        i.Id,
+                        i.Order,
+                        text = i.Text,
+                        i.YesNo,
+                        i.Number,
+                        i.DateTime,
+                        i.Temperature,
+                        i.SelectedOptionsJson,
+                        i.IsCompliant,
+                        i.ChecklistTemplateItemId
+                    })
+                    .ToList()
+            };
+
         private static object ToMinimalDetailDto(ChecklistRun r)
             => new
             {
@@ -256,7 +335,7 @@ namespace HaccpSuite.API.Controllers
                 TemplateId = r.ChecklistTemplateId,
                 r.Name,
                 r.Description,
-                r.Status,           // ose StatusName = r.Status.ToString()
+                Status = r.Status.ToString(),
                 r.StartedAtUtc,
                 r.SubmittedAtUtc,
                 Items = (r.Items ?? new List<ChecklistRunItem>())
@@ -266,7 +345,6 @@ namespace HaccpSuite.API.Controllers
                         i.Id,
                         i.Order,
                         text = i.Text,
-
                         i.YesNo,
                         i.Number,
                         i.DateTime,

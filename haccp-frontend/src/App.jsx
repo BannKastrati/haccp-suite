@@ -40,6 +40,13 @@ import ChecklistRunPlaygroundPage from "./pages/ChecklistRunPlaygroundPage.jsx";
 import ChecksRecentPage from "./pages/ChecksRecentPage.jsx";
 import CheckRunDetailsPage from "./pages/CheckRunDetailsPage.jsx";
 
+import PeopleListPage from "./pages/PeopleListPage.jsx";
+import PeopleCreatePage from "./pages/PeopleCreatePage.jsx";
+
+
+// ✅ NEW: Dev exports page
+import ExportsDev from "./pages/ExportsDev.jsx";
+
 /* ---------------- Role guard (JWT-based) ---------------- */
 
 function getRoleNames() {
@@ -180,7 +187,7 @@ export default function App() {
           <Route
             path="inventory"
             element={
-              <Guard allow={["admin", "verifier"]}>
+              <Guard allow={["admin", "verifier", "companyadmin", "operator"]}>
                 <InventoryListPage />
               </Guard>
             }
@@ -188,7 +195,7 @@ export default function App() {
           <Route
             path="inventory/new"
             element={
-              <Guard allow={["admin"]}>
+              <Guard allow={["admin", "companyadmin"]}>
                 <InventoryCreatePage />
               </Guard>
             }
@@ -196,17 +203,16 @@ export default function App() {
           <Route
             path="inventory/:id/edit"
             element={
-              <Guard allow={["admin"]}>
+              <Guard allow={["admin", "companyadmin"]}>
                 <InventoryEditPage />
               </Guard>
             }
           />
 
-          {/*Checklist Run Playground */}
+          {/* Checklist Run Playground */}
           <Route path="checks/playground" element={<ChecklistRunPlaygroundPage />} />
           <Route path="checks/recent" element={<ChecksRecentPage />} />
           <Route path="checks/:id" element={<CheckRunDetailsPage />} />
-          
 
           {/* Admin only */}
           <Route
@@ -217,6 +223,28 @@ export default function App() {
               </Guard>
             }
           />
+
+          {/* People (CompanyAdmin & Admin mund të krijojnë; Verifier vetëm listë) */}
+          <Route
+            path="people"
+            element={
+              <Guard allow={["companyadmin", "admin", "verifier"]}>
+                <PeopleListPage />
+              </Guard>
+            }
+          />
+          <Route
+            path="people/new"
+            element={
+              <Guard allow={["companyadmin", "admin"]}>
+                <PeopleCreatePage />
+              </Guard>
+            }
+          />
+
+
+          {/* ✅ NEW: Dev exports route (visible to any logged-in role) */}
+          <Route path="exports-dev" element={<ExportsDev />} />
 
           {/* Fallback inside layout */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

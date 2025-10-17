@@ -70,9 +70,6 @@ namespace HaccpSuite.API.Controllers
             return ok ? NoContent() : NotFound();
         }
 
-        [HttpPut("{documentId:int}/status")]
-        [RequireRole(Role.Verifier, Role.Admin)]
-
         [HttpPost("{documentId:int}/status")]
         [RequireRole(Role.Verifier, Role.Admin)]
         public async Task<ActionResult<SupplierDocumentDto>> SetStatus(int supplierId, int documentId, [FromBody] SupplierDocumentStatusUpdateDto body, CancellationToken ct = default)

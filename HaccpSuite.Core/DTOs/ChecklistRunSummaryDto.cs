@@ -14,5 +14,6 @@ namespace HaccpSuite.Core.DTOs
         public DateTime? CompletedOn { get; set; }
         public string Status { get; set; } = "";
         public double? Score { get; set; }
+        public string? CompanyName { get; set; }
     }
 }

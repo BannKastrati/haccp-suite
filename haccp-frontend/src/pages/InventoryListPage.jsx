@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { apiFetch } from "../services/authService.js";
 import { Pencil, Trash2, Plus, Search, ArrowUpDown, ChevronDown } from "lucide-react";
 import { useToast } from "../ui/Toaster.jsx";
+import ExportButtons from "../ui/ExportButtons";
 
 /* ---------- helpers ---------- */
 
@@ -208,16 +209,24 @@ export default function InventoryListPage() {
             {sorted.length}
           </span>
         </div>
-        <Link
-          to="/inventory/new"
-          className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-white shadow
-             bg-[#247ba0] hover:bg-[#1e6a89] focus:outline-none focus:ring-2 focus:ring-[#70aac2]"
-        >
-          <Plus className="w-4 h-4" />
-          Add Item
-        </Link>
 
-
+        {/* Right actions: Export + Add Item */}
+        <div className="flex items-center gap-2">
+          <ExportButtons
+            basePath="/api/exports/inventory"
+            filenameBase="Inventory"
+            query={{ search: q, status, location }}
+            // labels={{ pdf: "Download PDF", xlsx: "Download Excel" }} // i18n opsional
+          />
+          <Link
+            to="/inventory/new"
+            className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-white shadow
+               bg-[#247ba0] hover:bg-[#1e6a89] focus:outline-none focus:ring-2 focus:ring-[#70aac2]"
+          >
+            <Plus className="w-4 h-4" />
+            Add Item
+          </Link>
+        </div>
       </div>
 
       {/* toolbar */}
@@ -300,7 +309,6 @@ export default function InventoryListPage() {
                       </button>
                     </div>
                   </td>
-
                 </tr>
               );
             })}
@@ -312,7 +320,6 @@ export default function InventoryListPage() {
               </tr>
             )}
           </tbody>
-
         </table>
       </div>
     </div>

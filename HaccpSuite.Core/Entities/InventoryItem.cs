@@ -11,6 +11,8 @@ namespace HaccpSuite.Core.Entities
         public string Location { get; set; } = string.Empty;
         public DateTime ExpirationDate { get; set; }
         public DateTime DateReceived { get; set; }
-        public DateTime? DateShipped { get; set; } // opsional
+        public DateTime? DateShipped { get; set; }
+        public int CompanyId { get; set; }
+        public Company Company { get; set; } = null!;
     }
 }

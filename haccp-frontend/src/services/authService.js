@@ -36,47 +36,39 @@ export function installAuthFetch() {
   window.__authFetchInstalled = true;
 
   const originalFetch = window.fetch.bind(window);
-
-  // ✅ njeh edhe URL absolute si API (backend local)
-  const BACKEND_ORIGINS = [
-    "http://localhost:5272",
-    "https://localhost:5272",
-    "https://localhost:7053",
-    "http://localhost:7053",
-  ];
+  const BASE = (import.meta?.env?.VITE_API_BASE || "https://localhost:7053/api")
+    .replace(/\/+$/, ""); // pa slash në fund
 
   window.fetch = async (input, init = {}) => {
     const inputUrl = typeof input === "string" ? input : input?.url || "";
 
-    // Ngrije URL-n finale pa dyfishuar /api
-    const finalUrl = inputUrl.startsWith("http")
-      ? inputUrl
-      : (inputUrl.startsWith("/api") || inputUrl.startsWith("api/"))
-        ? inputUrl
-        : `${BASE}${inputUrl.startsWith("/") ? "" : "/"}${inputUrl}`;
-
-    // ✅ konsideroje API në cilindo nga këto raste:
-    const isAbsoluteBackend = BACKEND_ORIGINS.some((o) => finalUrl.startsWith(o));
-    const isApi =
-      finalUrl.startsWith("/api") ||
-      finalUrl.startsWith("api/") ||
-      isAbsoluteBackend;
-
-    // Shto Authorization
-    const token = getToken();
-    const merged = new Headers(
-      (typeof input !== "string" && input?.headers) || init.headers || {}
-    );
-    if (token && isApi && !merged.has("Authorization")) {
-      merged.set("Authorization", `Bearer ${token}`);
+    // ✅ Gjithmonë ktheji kërkesat relative te /api/... në URL absolute te BASE
+    let finalUrl;
+    if (/^https?:\/\//i.test(inputUrl)) {
+      finalUrl = inputUrl; // absolute -> lëre siç është
+    } else {
+      // hiq prefiksin /api për të mos pasur /api/api dhe bashkoje me BASE
+      const path = inputUrl.replace(/^\/?api\/?/, "");
+      finalUrl = `${BASE}/${path}`;
     }
 
-    const res = await originalFetch(finalUrl, { ...init, headers: merged });
+    // Shto Authorization automatikisht
+    const token = localStorage.getItem("token");
+    const headers = new Headers(
+      (typeof input !== "string" && input?.headers) || init.headers || {}
+    );
+    if (token && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
 
-    if (isApi && res.status === 401) {
+    const res = await originalFetch(finalUrl, { ...init, headers });
+
+    // nëse API kthen 401 -> dil nga llogaria
+    if (res.status === 401) {
       logout();
       try { window.location.href = "/login"; } catch {}
     }
     return res;
   };
 }
+

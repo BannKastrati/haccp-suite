@@ -21,7 +21,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
 using HaccpSuite.Core.Auth;
-using HaccpSuite.Core.Entities;          // AppUser, Company
+using HaccpSuite.Core.Entities;          // AppUser, Company, CompanyType
 using HaccpSuite.Core.Enums;
 using HaccpSuite.Core.Interfaces;
 
@@ -30,6 +30,10 @@ using HaccpSuite.Infrastructure.Mapping;
 using HaccpSuite.Infrastructure.Repositories;
 using HaccpSuite.Infrastructure.Services;
 using HaccpSuite.Infrastructure.Files;   // IFileStorage, DiskFileStorage
+using HaccpSuite.Infrastructure.Auth;   // <-- HttpUserContext
+using QuestPDF.Infrastructure;
+using HaccpSuite.API.Filters;
+using HaccpSuite.Infrastructure.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,25 +42,28 @@ const string MyAllowSpecificOrigins = "_myAllowSpecificOrigins";
 builder.Services.AddCors(options =>
 {
     options.AddPolicy(MyAllowSpecificOrigins, policy =>
-     policy.WithOrigins(
-         "http://localhost:5173",
-         "http://localhost:5176",
-         "http://localhost:5177",
-         "http://localhost:5178",
-         "http://localhost:5179",  
-         "https://localhost:5173",
-         "https://localhost:5176",
-         "https://localhost:5177",
-         "https://localhost:5178",
-         "https://localhost:5179"   
-     )
-     .AllowAnyHeader()
-     .AllowAnyMethod()
-     .AllowCredentials()
- );
+        policy.WithOrigins(
+            "http://localhost:5173",
+            "http://localhost:5176",
+            "http://localhost:5177",
+            "http://localhost:5178",
+            "http://localhost:5179",
+            "https://localhost:5173",
+            "https://localhost:5176",
+            "https://localhost:5177",
+            "https://localhost:5178",
+            "https://localhost:5179",
+            "http://localhost:5182",
+            "https://localhost:5182",
+            "http://localhost:5181",
+            "https://localhost:5181"
 
+        )
+        .AllowAnyHeader()
+        .AllowAnyMethod()
+        .AllowCredentials()
+    );
 });
-
 
 // ---------- DbContext ----------
 var connStr = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -67,7 +74,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(connStr);
     // NOTE: Në EF Core 8 nuk përdorim RelationalEventId.PendingModelChangesWarning (është EF9-only)
 });
-
+QuestPDF.Settings.License = LicenseType.Community;
 // ---------- Identity ----------
 builder.Services
     .AddIdentityCore<AppUser>(o =>
@@ -100,7 +107,12 @@ builder.Services
 
 // ---------- Controllers + JSON ----------
 builder.Services
-    .AddControllers()
+    .AddControllers(options =>
+    {
+        // DevImpersonate të zbatohet globalisht dhe PARA autorizimit (ResourceFilter)
+        if (builder.Environment.IsDevelopment())
+            options.Filters.Add(typeof(DevImpersonateAttribute));
+    })
     .AddJsonOptions(o =>
     {
         o.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
@@ -138,10 +150,11 @@ builder.Services.AddScoped<IChecklistTemplateService, ChecklistTemplateService>(
 builder.Services.AddScoped<IChecklistRunRepository, ChecklistRunRepository>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
+builder.Services.AddScoped<IAccessScope, AccessScope>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
 
 // ---------- Files (local storage) ----------
-builder.Services.AddSingleton<IFileStorage, DiskFileStorage>();
+builder.Services.AddSingleton < IFileStorage, DiskFileStorage>();
 
 // ---------- AuthZ ----------
 builder.Services.AddAuthorization(options =>
@@ -152,54 +165,14 @@ builder.Services.AddAuthorization(options =>
         .Build();
 });
 
+// ---------- HttpContext & UserContext ----------
 builder.Services.AddHttpContextAccessor();
 
-builder.Services.AddScoped<IUserContext>(sp =>
-{
-    var http = sp.GetRequiredService<IHttpContextAccessor>();
-    var ctx = http.HttpContext;
-    var user = ctx?.User;
+// REMOVE: blloku i vjetër me lambda që krijonte UserContext manualisht
+// builder.Services.AddScoped<IUserContext>(sp => { ... });
 
-    // ---- Role ----
-    var role = Role.Admin; // default dev-friendly
-    var roleClaim = user?.FindFirst(ClaimTypes.Role)?.Value ?? user?.FindFirst("role")?.Value;
-    if (!string.IsNullOrWhiteSpace(roleClaim))
-    {
-        if (Enum.TryParse<Role>(roleClaim, true, out var parsed)) role = parsed;
-        else if (int.TryParse(roleClaim, out var num) && Enum.IsDefined(typeof(Role), num)) role = (Role)num;
-    }
-    else
-    {
-        var level = user?.FindFirst("role_level")?.Value;
-        if (int.TryParse(level, out var lvl) && Enum.IsDefined(typeof(Role), lvl)) role = (Role)lvl;
-    }
-
-    // ---- CompanyId (opsionale) ----
-    int? companyId = null;
-    var cid = user?.FindFirst("cid")?.Value ?? user?.FindFirst("company_id")?.Value;
-    if (int.TryParse(cid, out var parsedCid)) companyId = parsedCid;
-
-    // ---- UserId ----
-    int? userId = null;
-    var idClaim = user?.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                  ?? user?.FindFirst("sub")?.Value
-                  ?? user?.FindFirst("userId")?.Value;
-
-    if (int.TryParse(idClaim, out var uid)) userId = uid;
-
-    // dev overrides: header ose query ?devUserId=4
-    var devHeader = ctx?.Request?.Headers["X-Dev-UserId"].FirstOrDefault();
-    var devQuery = ctx?.Request?.Query["devUserId"].FirstOrDefault();
-    if (!userId.HasValue && int.TryParse(devHeader ?? devQuery, out var devUid))
-        userId = devUid;
-
-    return new UserContext
-    {
-        Role = role,
-        CompanyId = companyId,
-        UserId = userId
-    };
-});
+// ADD: përdor implementimin nga Infrastructure/Auth
+builder.Services.AddScoped<IUserContext, HttpUserContext>();
 
 // ---------- Swagger/OpenAPI ----------
 builder.Services.AddEndpointsApiExplorer();
@@ -263,18 +236,17 @@ if (app.Environment.IsDevelopment())
     var userMgr = sp.GetRequiredService<UserManager<AppUser>>();
     var db = sp.GetRequiredService<ApplicationDbContext>();
 
-    // 1) Siguro rolet (edhe "CompanyAdmin" si Identity role – nuk prish punë edhe nëse enum-i yt s’e ka ende)
+    // 1) Siguro rolet (përfshi CompanyAdmin)
     string[] roles = { "Admin", "CompanyAdmin", "Verifier", "Operator" };
     foreach (var r in roles)
         if (!await roleMgr.RoleExistsAsync(r))
             await roleMgr.CreateAsync(new IdentityRole<int>(r));
 
     // 2) Krijo/gjej CompanyType minimal dhe kompaninë e testit
-    //    (FK i detyrueshëm: Company.CompanyTypeId)
     var ct = await db.CompanyTypes.FirstOrDefaultAsync();
     if (ct is null)
     {
-        ct = new CompanyType { Name = "General" };   // përdor emrin që bën sens për ty
+        ct = new CompanyType { Name = "General" };
         db.CompanyTypes.Add(ct);
         await db.SaveChangesAsync();
     }
@@ -286,14 +258,13 @@ if (app.Environment.IsDevelopment())
         {
             Name = "Demo Co",
             Description = "Dev seed",
-            CompanyTypeId = ct.Id      // ⬅️ vendos FK këtu
+            CompanyTypeId = ct.Id
         };
         db.Companies.Add(demoCo);
         await db.SaveChangesAsync();
     }
 
-
-    // 3) Helper për të krijuar/normalizuar/role + (re)set fjalëkalimin (DEV)
+    // 3) Helper për krijim/upd + role + (re)set password (DEV)
     static async Task<AppUser> EnsureUserWithRoleAsync(
         UserManager<AppUser> userMgr,
         string email,
@@ -314,7 +285,7 @@ if (app.Environment.IsDevelopment())
                 CompanyId = companyId
             };
 
-            // vendos AppUser.Role nëse ekziston në enum; përndryshe lë default (Operator)
+            // vendos AppUser.Role nëse ekziston në enum
             if (Enum.TryParse<Role>(roleName, true, out var parsedRole))
                 u.Role = parsedRole;
 
@@ -328,18 +299,15 @@ if (app.Environment.IsDevelopment())
             u.DisplayName = displayName;
             u.CompanyId = companyId ?? u.CompanyId;
 
-            // rifresko enum-in nëse ekziston
             if (Enum.TryParse<Role>(roleName, true, out var parsedRole))
                 u.Role = parsedRole;
 
             await userMgr.UpdateAsync(u);
         }
 
-        // Jep rolin Identity
         if (!await userMgr.IsInRoleAsync(u, roleName))
             await userMgr.AddToRoleAsync(u, roleName);
 
-        // Dev-only: pa token providers — hiqe password-in ekzistues (nëse ka) dhe vendose të riun
         var hasPassword = await userMgr.HasPasswordAsync(u);
         if (hasPassword)
         {
@@ -353,7 +321,6 @@ if (app.Environment.IsDevelopment())
             throw new Exception("Set password failed: " +
                 string.Join("; ", setPwd.Errors.Select(e => e.Description)));
 
-        // normalizo emrat
         u.NormalizedEmail = u.Email?.ToUpperInvariant();
         u.NormalizedUserName = u.UserName?.ToUpperInvariant();
         await userMgr.UpdateAsync(u);
@@ -368,7 +335,6 @@ if (app.Environment.IsDevelopment())
         displayName: "Admin",
         roleName: "Admin",
         password: "Admin!123"
-    // companyId: nuk ka nevojë për Admin global
     );
 
     await EnsureUserWithRoleAsync(

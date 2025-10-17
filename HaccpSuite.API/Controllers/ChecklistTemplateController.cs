@@ -19,7 +19,10 @@ namespace HaccpSuite.API.Controllers
         private readonly IChecklistTemplateRepository _repo;
         private readonly IUserContext _user;
 
-        public ChecklistTemplatesController(IChecklistTemplateService service, IChecklistTemplateRepository repo, IUserContext user)
+        public ChecklistTemplatesController(
+            IChecklistTemplateService service,
+            IChecklistTemplateRepository repo,
+            IUserContext user)
         {
             _service = service;
             _repo = repo;
@@ -28,7 +31,7 @@ namespace HaccpSuite.API.Controllers
 
         // GET api/checklisttemplates/{id}
         [HttpGet("{id:int}")]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<IActionResult> Get(int id, CancellationToken ct)
         {
             var dto = await _service.GetAsync(id, ct);
@@ -37,14 +40,23 @@ namespace HaccpSuite.API.Controllers
 
         // POST api/checklisttemplates
         [HttpPost]
-        [RequireRole(Role.Verifier, Role.Admin)]
-        public async Task<IActionResult> Create([FromBody] ChecklistTemplateCreateDto dto, CancellationToken ct)
+        [RequireRole(Role.CompanyAdmin, Role.Admin)]
+        public async Task<IActionResult> Create(
+            [FromBody] ChecklistTemplateCreateDto dto,
+            CancellationToken ct)
         {
-            if (!ModelState.IsValid)
-                return BadRequest(ModelState);
+            if (!ModelState.IsValid) return BadRequest(ModelState);
 
-            if (dto.CompanyId <= 0)
-                return BadRequest("CompanyId is required.");
+            // Company scoping:
+            if (_user.Role == Role.CompanyAdmin)
+            {
+                if (!_user.CompanyId.HasValue) return Forbid();
+                dto.CompanyId = _user.CompanyId.Value; // lock to own company
+            }
+            else
+            {
+                if (dto.CompanyId <= 0) return BadRequest("CompanyId is required.");
+            }
 
             var id = await _service.CreateAsync(dto, ct);
             return CreatedAtAction(nameof(Get), new { id }, id);
@@ -52,11 +64,29 @@ namespace HaccpSuite.API.Controllers
 
         // PUT api/checklisttemplates/{id}
         [HttpPut("{id:int}")]
-        [RequireRole(Role.Verifier, Role.Admin)]
-        public async Task<IActionResult> Update(int id, [FromBody] ChecklistTemplateUpdateDto dto, CancellationToken ct)
+        [RequireRole(Role.CompanyAdmin, Role.Admin)]
+        public async Task<IActionResult> Update(
+            int id,
+            [FromBody] ChecklistTemplateUpdateDto dto,
+            CancellationToken ct)
         {
-            if (!ModelState.IsValid)
-                return BadRequest(ModelState);
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+
+            // Company scoping for CompanyAdmin: can update only own company's templates
+            if (_user.Role == Role.CompanyAdmin)
+            {
+                if (!_user.CompanyId.HasValue) return Forbid();
+
+                var ownerCompanyId = await _repo.Query().AsNoTracking()
+                    .Where(t => t.Id == id)
+                    .Select(t => t.CompanyId)
+                    .FirstOrDefaultAsync(ct);
+
+                if (ownerCompanyId == 0 || ownerCompanyId != _user.CompanyId.Value)
+                    return Forbid();
+                // (nëse UpdateDto ka CompanyId, mos lejo “transfer” kompanie)
+                // dto.CompanyId = ownerCompanyId;  // vetëm nëse ekziston në dto
+            }
 
             await _service.UpdateAsync(id, dto, ct);
             return NoContent();
@@ -71,12 +101,13 @@ namespace HaccpSuite.API.Controllers
             return NoContent();
         }
 
+        // GET api/checklisttemplates
         [HttpGet]
-        [RequireRole(Role.Operator, Role.Verifier, Role.Admin)]
+        [RequireRole(Role.Operator, Role.CompanyAdmin, Role.Verifier, Role.Admin)]
         public async Task<IActionResult> List(
-        [FromQuery] int? companyId,
-        [FromQuery] bool onlyActive = true,
-        CancellationToken ct = default)
+            [FromQuery] int? companyId,
+            [FromQuery] bool onlyActive = true,
+            CancellationToken ct = default)
         {
             var cid = companyId ?? _user.CompanyId;
 

@@ -1,6 +1,8 @@
+// src/components/HazardList.jsx
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import ConfirmDialog from "../ui/ConfirmDialog.jsx";
+import ExportIcons from "../ui/ExportButtons.jsx";
 
 /* Helpers */
 const Badge = ({ children, className = "" }) =>
@@ -159,7 +161,7 @@ export default function HazardList() {
 
   return (
     <div className="max-w-7xl">
-      {/* Header i listës: Search + Page-size + Add Hazard */}
+      {/* Header i listës: Search + Page-size + Refresh + Export + Add Hazard */}
       <div className="mb-4 flex flex-wrap items-center gap-2 justify-end">
         <input
           value={search}
@@ -169,12 +171,14 @@ export default function HazardList() {
                      ring-1 ring-black/5 shadow-sm
                      focus:outline-none focus:ring-2 focus:ring-[var(--brand-500)]/30"
         />
+
         <SoftSelect
           value={String(pageSize)}
           onChange={(id) => { setPage(1); setPageSize(Number(id)); }}
           options={pageSizeOptions}
           menuClassName="min-w-[8rem]"
         />
+
         <button
           type="button"
           onClick={() => load()}
@@ -182,6 +186,13 @@ export default function HazardList() {
         >
           Refresh
         </button>
+
+        {/* ⬇️ Export PDF & Excel – respekton filtrin `search` */}
+        <ExportIcons
+          basePath="/api/exports/hazards"
+          filenameBase="Hazards"
+          query={{ search }}
+        />
 
         {/* ADD HAZARD − #247ba0 */}
         <Link
